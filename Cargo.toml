@@ -2,6 +2,7 @@
 name = "MuteMicOnKey"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
