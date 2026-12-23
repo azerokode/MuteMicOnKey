@@ -41,7 +41,7 @@ fn install_korean_font(ctx: &egui::Context) {
 impl Ui {
     pub fn new(cc: &eframe::CreationContext<'_>, message: Option<String>) -> Self {
         install_korean_font(&cc.egui_ctx);
-        let _ = app().ui.set(cc.egui_ctx.clone());
+        app().set_ui(Some(cc.egui_ctx.clone()));
         if let Ok(handle) = cc.window_handle()
             && let RawWindowHandle::Win32(h) = handle.as_raw()
         {
@@ -367,7 +367,7 @@ impl Ui {
 
     fn save(&mut self) {
         self.unsaved = false;
-        if let Err(e) = self.config.save() {
+        if let Err(e) = app().save_config() {
             self.message = Some(format!("설정 저장 실패: {e}"));
         }
     }
@@ -397,19 +397,14 @@ fn section(ui: &mut egui::Ui, title: &str, content: impl FnOnce(&mut egui::Ui)) 
 
 impl eframe::App for Ui {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        // 작업 스레드가 갱신한 프로그램 경로를 가져와 저장한다.
-        let shared = app().config.read().unwrap().clone();
-        if shared != self.config {
-            self.config = shared;
-            self.save();
-        }
+        // 작업 스레드가 갱신한 프로그램 경로를 가져온다.
+        self.config = app().config.read().unwrap().clone();
         if ctx.input(|i| i.viewport().close_requested()) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if self.unsaved {
                 self.save();
             }
             self.picking = false;
-            tray::hide_main();
+            tray::main_closing();
         }
     }
 

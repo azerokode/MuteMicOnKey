@@ -1,11 +1,11 @@
 //! 알림 영역 아이콘. 창을 닫아도 계속 동작하도록 한다.
 
 use crate::{app::app, icon, overlay};
-use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use windows::{
     Win32::{
         Foundation::*,
-        System::LibraryLoader::GetModuleHandleW,
+        System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
         UI::{Shell::*, WindowsAndMessaging::*},
     },
     core::{PCWSTR, Result, w},
@@ -17,6 +17,10 @@ const WM_SHOW_MAIN: u32 = WM_APP + 2;
 const MENU_OPEN: usize = 1;
 const MENU_EXIT: usize = 2;
 
+/// 설정 창을 여는 메인 스레드
+static UI_THREAD: AtomicU32 = AtomicU32::new(0);
+static OPEN_REQUESTED: AtomicBool = AtomicBool::new(false);
+/// 열려 있는 설정 창. 없으면 0
 static MAIN_WINDOW: AtomicIsize = AtomicIsize::new(0);
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
@@ -29,9 +33,38 @@ fn main_window() -> Option<HWND> {
     (hwnd != 0).then_some(HWND(hwnd as *mut _))
 }
 
-pub fn hide_main() {
-    if let Some(hwnd) = main_window() {
-        let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+/// 설정 창이 닫히기 시작했다. 이후의 열기 요청은 새 창을 만든다.
+pub fn main_closing() {
+    // 창을 여는 동안 여러 번 눌러 쌓인 요청은 버린다.
+    OPEN_REQUESTED.store(false, Ordering::Release);
+    main_closed();
+}
+
+pub fn main_closed() {
+    MAIN_WINDOW.store(0, Ordering::Release);
+    app().set_ui(None);
+}
+
+/// 메인 스레드가 열기 요청을 받을 수 있게 한다. 다른 스레드를 시작하기 전에 부른다.
+pub fn init_ui_thread() {
+    unsafe {
+        // 메시지 큐를 만든다.
+        let _ = PeekMessageW(&mut MSG::default(), None, 0, 0, PM_NOREMOVE);
+        UI_THREAD.store(GetCurrentThreadId(), Ordering::Release);
+    }
+}
+
+/// 설정 창을 열라는 요청을 기다린다.
+/// winit이 남겨 두는 숨은 창이 시스템 메시지에 응답하도록 메시지를 계속 처리한다.
+pub fn wait_open_request() {
+    let mut msg = MSG::default();
+    while !OPEN_REQUESTED.swap(false, Ordering::AcqRel) {
+        unsafe {
+            if GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
     }
 }
 
@@ -39,15 +72,17 @@ pub fn is_minimized() -> bool {
     main_window().is_some_and(|hwnd| unsafe { IsIconic(hwnd) }.as_bool())
 }
 
+/// 설정 창을 앞으로 가져온다. 닫혀 있으면 새로 연다.
 pub fn show_main() {
     if let Some(hwnd) = main_window() {
         unsafe {
             let _ = ShowWindow(hwnd, if IsIconic(hwnd).as_bool() { SW_RESTORE } else { SW_SHOW });
             let _ = SetForegroundWindow(hwnd);
         }
-        if let Some(ctx) = app().ui.get() {
-            ctx.request_repaint();
-        }
+        app().repaint();
+    } else {
+        OPEN_REQUESTED.store(true, Ordering::Release);
+        let _ = unsafe { PostThreadMessageW(UI_THREAD.load(Ordering::Acquire), WM_SHOW_MAIN, WPARAM(0), LPARAM(0)) };
     }
 }
 
@@ -115,6 +150,7 @@ fn create() -> Result<()> {
 pub fn run() {
     if let Err(e) = create().and_then(|()| overlay::create()) {
         eprintln!("창 생성 실패: {e}");
+        show_main(); // 트레이로 열 수 없을지도 모른다.
     }
     unsafe {
         let mut msg = MSG::default();

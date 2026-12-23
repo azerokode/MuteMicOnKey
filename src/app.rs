@@ -32,7 +32,8 @@ pub struct Status {
 
 pub struct App {
     pub config: RwLock<Config>,
-    pub ui: OnceLock<eframe::egui::Context>,
+    /// 설정 창이 열려 있을 때만 있다.
+    ui: Mutex<Option<eframe::egui::Context>>,
     status: Mutex<Status>,
     tx: Sender<Event>,
 }
@@ -45,7 +46,7 @@ pub fn app() -> &'static App {
 
 pub fn init(config: Config) -> Receiver<Event> {
     let (tx, rx) = mpsc::channel();
-    let app = App { config: RwLock::new(config), ui: OnceLock::new(), status: Mutex::default(), tx };
+    let app = App { config: RwLock::new(config), ui: Mutex::default(), status: Mutex::default(), tx };
     assert!(APP.set(app).is_ok());
     rx
 }
@@ -68,10 +69,28 @@ impl App {
         };
         if changed {
             overlay::refresh();
-            if let Some(ctx) = self.ui.get() {
-                ctx.request_repaint();
-            }
+            self.repaint();
         }
+    }
+
+    pub fn set_ui(&self, ctx: Option<eframe::egui::Context>) {
+        *self.ui.lock().unwrap() = ctx;
+    }
+
+    /// 설정 창이 열려 있으면 다시 그린다.
+    pub fn repaint(&self) {
+        let ctx = self.ui.lock().unwrap().clone();
+        if let Some(ctx) = ctx {
+            ctx.request_repaint();
+        }
+    }
+
+    /// 현재 설정을 저장한다. 설정 창과 작업 스레드가 동시에 불러도 최신 내용이 남는다.
+    pub fn save_config(&self) -> std::io::Result<()> {
+        static SAVING: Mutex<()> = Mutex::new(());
+        let _guard = SAVING.lock().unwrap();
+        let config = self.config.read().unwrap().clone();
+        config.save()
     }
 
     /// 음소거를 해제하고 작업 스레드를 끝낸다.
@@ -102,10 +121,9 @@ fn is_target(hwnd: isize) -> bool {
         if let Some(t) = app().config.write().unwrap().targets.iter_mut().find(|t| t.path == known) {
             t.path = exe;
         }
-        // 저장은 UI의 logic()에서 한다.
-        if let Some(ctx) = app().ui.get() {
-            ctx.request_repaint();
-        }
+        // 음소거가 늦어지지 않게 따로 저장한다. 실패해도 다음 실행 때 다시 갱신된다.
+        std::thread::spawn(|| app().save_config());
+        app().repaint();
     }
     true
 }

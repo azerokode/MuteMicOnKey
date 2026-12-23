@@ -139,6 +139,7 @@ impl Config {
         }
     }
 
+    /// App::save_config를 통해 부른다.
     pub fn save(&self) -> io::Result<()> {
         let text = toml::to_string_pretty(self).map_err(io::Error::other)?;
         write_atomic(&config_path(), &text)
@@ -160,6 +161,11 @@ pub fn migrate_old_dir() -> io::Result<()> {
 
 fn migrate_dir(old: &std::path::Path, new: &std::path::Path) -> io::Result<()> {
     if old.is_dir() && !new.exists() { fs::rename(old, new) } else { Ok(()) }
+}
+
+/// 저장된 설정이 있는가. 없으면 처음 실행한 것이다.
+pub fn exists() -> bool {
+    config_path().exists()
 }
 
 fn config_path() -> PathBuf {
