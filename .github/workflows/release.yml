@@ -1,0 +1,58 @@
+# v로 시작하는 태그를 푸시하면 exe를 빌드해 Release를 만든다.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 태그와 Cargo.toml 버전 비교
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ($env:TAG -ne "v$version") { throw "태그 $env:TAG 와 Cargo.toml 버전 $version 이 다릅니다." }
+
+      - name: Rust 준비
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - name: 테스트
+        run: cargo test --locked
+
+      - name: 빌드
+        run: cargo build --release --locked
+
+      - name: 압축
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target/release/MuteMicOnKey.exe, LICENSE dist
+          ./scripts/third-party-licenses.ps1 dist/THIRD-PARTY-LICENSES.txt
+          # 정적으로 포함되는 Rust 표준 라이브러리의 고지문
+          Copy-Item "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" dist/RUST-LIBRARY-COPYRIGHT.html
+          Compress-Archive dist/* "MuteMicOnKey-$env:TAG-windows-x64.zip"
+
+      - name: Release 생성
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = "MuteMicOnKey-$env:TAG-windows-x64.zip"
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG $zip --clobber
+          } else {
+            gh release create $env:TAG $zip --verify-tag --title "MuteMicOnKey $env:TAG" --generate-notes
+          }

@@ -15,6 +15,10 @@
 - **2PC 동기화:** 같은 공유기에 연결된 PC끼리 음소거를 맞춥니다.
 - **가벼운 상주:** 트레이로 시작하고, 설정을 열 때만 UI를 불러옵니다.
 
+## 다운로드
+
+[Releases](https://github.com/azerokode/MuteMicOnKey/releases)에서 zip 파일을 받아 압축을 풀고 `MuteMicOnKey.exe`를 실행합니다. 설치는 필요 없습니다. 코드 서명이 없어서 처음 실행할 때 Windows SmartScreen 경고가 뜰 수 있습니다.
+
 ## 사용법
 
 1. `MuteMicOnKey.exe`를 실행합니다. 저장된 설정이 없으면 설정 창이 열리고, 그다음부터는 트레이로만 시작합니다.
